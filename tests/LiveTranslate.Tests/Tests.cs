@@ -192,6 +192,7 @@ public class RemoteTests
         var heard = Expect<float[]>();
         server.SamplesAvailable += s => heard.TrySetResult(s);
         await server.StartAsync(default);
+        Assert.False(server.IsConnected);
 
         var microphone = new FakeSource();
         await using var client = new RemoteClient("127.0.0.1", server.Port);
@@ -205,6 +206,7 @@ public class RemoteTests
         var samples = await heard.Task.WaitAsync(Limit);
         Assert.Equal(3, samples.Length);
         Assert.Equal(0.5f, samples[1], 3);
+        Assert.True(server.IsConnected);
 
         var line = new SubtitleLine(7, 2, "ja", "こんにちは", "Hello", false, false, DateTime.Now);
         server.Send(line);

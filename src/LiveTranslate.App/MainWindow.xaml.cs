@@ -29,6 +29,10 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, (Task Task, CancellationTokenSource Cancel)> _downloads = [];
     private readonly OverlayWindow _overlay;
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(4) };
+    /// <summary>Moves the sound meter and counts the seconds of loading.</summary>
+    private readonly DispatcherTimer _activityTimer = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    private readonly Stopwatch _loadClock = new();
+    private readonly Stopwatch _quietClock = new();
 
     private ISubtitleSession? _pipeline;
     private Settings? _running;
@@ -36,6 +40,9 @@ public partial class MainWindow : Window
     private bool _loading = true;
     private bool _closing;
     private long _testId = -1;
+    private string _loadStatus = "";
+    private float _peak;
+    private RemoteServer? _server;
 
     public MainWindow()
     {
@@ -52,6 +59,7 @@ public partial class MainWindow : Window
 
         LoadControls();
         _loading = false;
+        _activityTimer.Tick += (_, _) => ShowActivity();
 
         Loaded += OnLoaded;
         Closing += OnClosing;
@@ -304,6 +312,7 @@ public partial class MainWindow : Window
         }
 
         _starting = new CancellationTokenSource();
+        _loadStatus = "Starting…";
         StartButton.Content = "Cancel";
         LockRole();
         try
@@ -311,13 +320,22 @@ public partial class MainWindow : Window
             if (mode != RunMode.Client)
             {
                 var missing = TranslationPipeline.RequiredModels(_store, _settings).Where(m => !_store.IsInstalled(m)).ToList();
-                if (missing.Count > 0 && !await ConfirmAndDownloadAsync("These are needed to start:", missing))
+                if (missing.Count > 0)
                 {
-                    SetStatus("Not started.");
-                    return;
+                    if (!await ConfirmAndDownloadAsync("These are needed to start:", missing))
+                    {
+                        SetStatus("Not started.");
+                        return;
+                    }
+                    Tabs.SelectedIndex = 0; // Back from the download progress.
                 }
             }
             _starting.Token.ThrowIfCancellationRequested();
+
+            _loadClock.Restart();
+            ShowActivity();
+            LoadPanel.Visibility = Visibility.Visible;
+            _activityTimer.Start();
 
             var server = mode == RunMode.Server ? new RemoteServer(clientAddress!) : null;
             ISubtitleSession pipeline = mode == RunMode.Client ? new RemoteClient(peer) : new TranslationPipeline(_store, _settings);
@@ -329,7 +347,11 @@ public partial class MainWindow : Window
                 _transcript.Apply(line);
                 if (atEnd && _transcript.Count > 0) TranscriptList.ScrollIntoView(_transcript[^1]);
             });
-            pipeline.Status += status => Dispatcher.BeginInvoke(() => SetStatus(status));
+            pipeline.Status += status => Dispatcher.BeginInvoke(() =>
+            {
+                _loadStatus = status;
+                SetStatus(status);
+            });
             pipeline.Faulted += message => Dispatcher.BeginInvoke(async () =>
             {
                 if (_pipeline == pipeline) await StopAsync(message);
@@ -348,7 +370,10 @@ public partial class MainWindow : Window
             _running = _settings.Clone();
             _overlay.Clear();
             _transcript.NewSession();
-            await pipeline.StartAsync(server ?? (IAudioSource)new ProcessAudioCapture(processId), _starting.Token);
+            var audio = server ?? (IAudioSource)new ProcessAudioCapture(processId);
+            audio.SamplesAvailable += MeasurePeak;
+            await pipeline.StartAsync(audio, _starting.Token);
+            ShowSoundMeter(mode, server);
             StartButton.Content = "Stop";
             if (server is not null) SetStatus($"Waiting for the client at {peer}…");
         }
@@ -366,7 +391,12 @@ public partial class MainWindow : Window
         {
             _starting.Dispose();
             _starting = null;
-            if (_pipeline is null) StartButton.Content = "Start";
+            LoadPanel.Visibility = Visibility.Collapsed;
+            if (_pipeline is null)
+            {
+                _activityTimer.Stop();
+                StartButton.Content = "Start";
+            }
             LockRole();
         }
     }
@@ -376,6 +406,9 @@ public partial class MainWindow : Window
         var pipeline = _pipeline;
         _pipeline = null;
         _running = null;
+        _server = null;
+        _activityTimer.Stop();
+        SoundPanel.Visibility = Visibility.Collapsed;
         if (pipeline is not null)
         {
             StartButton.IsEnabled = false;
@@ -387,6 +420,47 @@ public partial class MainWindow : Window
         StartButton.Content = "Start";
         LockRole();
         SetStatus(status);
+    }
+
+    // ---- Loading bar and sound meter ----
+
+    /// <summary>Runs on the audio thread; the timer collects the loudest sample since its last tick.</summary>
+    private void MeasurePeak(float[] samples)
+    {
+        var peak = _peak;
+        foreach (var sample in samples) peak = Math.Max(peak, Math.Abs(sample));
+        _peak = peak;
+    }
+
+    private void ShowSoundMeter(RunMode mode, RemoteServer? server)
+    {
+        _server = server;
+        _peak = 0;
+        _quietClock.Reset();
+        SoundBar.Value = 0;
+        SoundLabel.Text = mode switch
+        {
+            RunMode.Server => "Sound from client",
+            RunMode.Client => "Sound to server",
+            _ => "Captured sound",
+        };
+        SoundPanel.Visibility = Visibility.Visible;
+        ShowActivity();
+    }
+
+    private void ShowActivity()
+    {
+        if (_starting is not null) LoadText.Text = $"{_loadStatus}  {_loadClock.Elapsed.TotalSeconds:0} s";
+
+        // 0 at -60 dB or quieter, 1 at full scale.
+        var peak = Interlocked.Exchange(ref _peak, 0);
+        var level = peak > 0 ? Math.Clamp(1 + 20 * Math.Log10(peak) / 60, 0, 1) : 0;
+        if (level > 0) _quietClock.Restart();
+        SoundBar.Value = Math.Max(level, SoundBar.Value - 0.05); // Falls slowly enough to be seen.
+
+        SoundState.Text = _server is { IsConnected: false } ? "Client not connected"
+            : _quietClock.IsRunning && _quietClock.Elapsed.TotalSeconds < 1 ? "Sound detected"
+            : "No sound";
     }
 
     private void SetStatus(string text) => StatusText.Text = text;

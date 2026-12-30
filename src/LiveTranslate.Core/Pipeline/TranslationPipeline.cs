@@ -96,21 +96,22 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
         if (missing.Count > 0)
             throw new InvalidOperationException("Not downloaded yet: " + string.Join(", ", missing.Select(m => m.Name)));
 
+        var steps = _settings.Translation == TranslationMode.Llm ? 2 : 1;
         if (asrModel.Backend == SpeechBackend.WhisperCpp)
         {
-            Status?.Invoke("Loading speech model… (the first time can take a minute while it is prepared for your GPU)");
+            Status?.Invoke($"Loading speech model, 1 of {steps}… (the first time can take a minute while it is prepared for your GPU)");
             var engine = store.Get(Catalog.WhisperEngineId);
             _asr = await WhisperEngine.StartAsync(store.FindFile(engine, "whisper-server.exe"), store.FindFile(asrModel, "*.bin"), ct).ConfigureAwait(false);
         }
         else
         {
-            Status?.Invoke("Loading speech model (CPU)…");
+            Status?.Invoke($"Loading speech model (CPU), 1 of {steps}…");
             _asr = await Task.Run(() => new SherpaEngine(store, asrModel, _settings.SourceLanguage), ct).ConfigureAwait(false);
         }
 
         if (_settings.Translation == TranslationMode.Llm)
         {
-            Status?.Invoke("Loading translation model…");
+            Status?.Invoke($"Loading translation model, 2 of {steps}…");
             var engine = store.Get(Gpu.LlamaEngineId);
             var model = store.Get(_settings.TranslatorModelId);
             _translator = await LlamaTranslator.StartAsync(store.FindFile(engine, "llama-server.exe"),

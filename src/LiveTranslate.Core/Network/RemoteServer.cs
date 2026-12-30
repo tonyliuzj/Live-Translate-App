@@ -26,6 +26,8 @@ public sealed class RemoteServer(IPAddress client, int port = Remote.Port) : IAu
 
     public int Port => ((IPEndPoint)_listener!.LocalEndpoint).Port;
 
+    public bool IsConnected => _current is not null;
+
     public Task StartAsync(CancellationToken ct)
     {
         _listener = new TcpListener(IPAddress.IsLoopback(client) ? IPAddress.Loopback : IPAddress.Any, port);

@@ -134,6 +134,22 @@
                         <Button DockPanel.Dock="Right" Content="Clear transcript" HorizontalAlignment="Right" Click="ClearTranscript_Click"/>
                     </DockPanel>
 
+                    <StackPanel x:Name="LoadPanel" DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="Collapsed">
+                        <TextBlock x:Name="LoadText" TextWrapping="Wrap"/>
+                        <ProgressBar IsIndeterminate="True" Height="6" Margin="0,4,0,0"/>
+                    </StackPanel>
+
+                    <Grid x:Name="SoundPanel" DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="150"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="SoundLabel" Style="{StaticResource FieldLabel}"/>
+                        <ProgressBar x:Name="SoundBar" Grid.Column="1" Maximum="1" Height="10" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="SoundState" Grid.Column="2" Margin="12,0,0,0" VerticalAlignment="Center" Opacity="0.75"/>
+                    </Grid>
+
                     <ListBox x:Name="TranscriptList" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
