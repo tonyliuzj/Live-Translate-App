@@ -29,7 +29,7 @@ public sealed class Settings
 
     // Performance
     public bool LivePartials { get; set; } = true;
-    public double PartialIntervalSeconds { get; set; } = 1.5;
+    public double LiveUpdateSeconds { get; set; } = 0.5;
     public bool TranslatorOnCpu { get; set; }
     public bool SpeakerLabels { get; set; } = true;
     public int MaxSpeakers { get; set; } = 8;

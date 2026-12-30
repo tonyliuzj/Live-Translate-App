@@ -205,10 +205,10 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="12" HorizontalAlignment="Left" Width="560">
                         <TextBlock x:Name="GpuText" Margin="0,0,0,12" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                        <CheckBox x:Name="PartialsCheck" Content="Show text while someone is still speaking"/>
-                        <TextBlock Style="{StaticResource Hint}" Text="Turn off to run the speech model once per sentence, the lightest setting for gaming."/>
+                        <CheckBox x:Name="PartialsCheck" Content="Show text and translation while someone is still speaking"/>
+                        <TextBlock Style="{StaticResource Hint}" Text="Turn off to run the models once per sentence, the lightest setting for gaming."/>
                         <TextBlock x:Name="PartialLabel"/>
-                        <Slider x:Name="PartialSlider" Minimum="0.7" Maximum="4" TickFrequency="0.1" IsSnapToTickEnabled="True"/>
+                        <Slider x:Name="PartialSlider" Minimum="0.3" Maximum="4" TickFrequency="0.1" IsSnapToTickEnabled="True"/>
                         <CheckBox x:Name="CpuTranslateCheck" Content="Run the translation model on the CPU"/>
                         <TextBlock Style="{StaticResource Hint}" Text="Saves about 2 GB of video memory for the game, but translations arrive more slowly."/>
                         <TextBlock x:Name="PauseLabel"/>

@@ -11,7 +11,8 @@ namespace LiveTranslate.Core.Pipeline;
 
 /// <summary>
 /// One subtitle. The same Id is raised again as it improves: partial text, final text, then the
-/// translation. An empty Original withdraws the line.
+/// translation. While the translation is pending, a Translation that is already set belongs to
+/// earlier, shorter text. An empty Original withdraws the line.
 /// </summary>
 public sealed record SubtitleLine(
     long Id, int Speaker, string Language, string Original, string Translation,
@@ -27,6 +28,12 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
     private readonly Channel<float[]> _audio = Channel.CreateUnbounded<float[]>(new() { SingleReader = true });
     private readonly Channel<SubtitleLine> _toTranslate = Channel.CreateBounded<SubtitleLine>(
         new BoundedChannelOptions(MaxBacklog + 2) { FullMode = BoundedChannelFullMode.DropOldest });
+    // Holds only the newest unfinished text, so a slow translator skips versions instead of falling behind.
+    private readonly Channel<SubtitleLine> _partialToTranslate = Channel.CreateBounded<SubtitleLine>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
+    private readonly Lock _publishGate = new();
+    /// <summary>Lines still waiting for a translation.</summary>
+    private readonly Dictionary<long, SubtitleLine> _open = [];
 
     private readonly Lock _gate = new();
     private readonly Queue<Utterance> _finished = new();
@@ -189,6 +196,7 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
     {
         var lastPartial = DateTime.MinValue;
         var shownPartial = 0L;
+        var requested = (Id: 0L, Text: "");
 
         while (true)
         {
@@ -202,7 +210,7 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
                 if (_finished.Count > 0) final = _finished.Dequeue();
                 else if (_settings.LivePartials && _segmenter.InSpeech
                     && _segmenter.CurrentLength >= ProcessAudioCapture.SampleRate
-                    && (DateTime.UtcNow - lastPartial).TotalSeconds >= _settings.PartialIntervalSeconds)
+                    && (DateTime.UtcNow - lastPartial).TotalSeconds >= _settings.LiveUpdateSeconds)
                 {
                     partial = _segmenter.Snapshot();
                     partialId = _segmenter.CurrentId;
@@ -223,7 +231,23 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
                     if (text.Length > 0)
                     {
                         shownPartial = partialId;
-                        Publish(new SubtitleLine(partialId, _speakers?.Peek(partial) ?? 0, result.Language, text, "", true, false, DateTime.Now));
+                        var translate = NeedsTranslation(result.Language);
+                        var line = new SubtitleLine(partialId, _speakers?.Peek(partial) ?? 0, result.Language, text, "", true, translate, DateTime.Now);
+                        Publish(line);
+
+                        if (translate && requested != (partialId, text))
+                        {
+                            requested = (partialId, text);
+                            if (_settings.Translation == TranslationMode.Llm)
+                            {
+                                _partialToTranslate.Writer.TryWrite(line);
+                            }
+                            else
+                            {
+                                var english = await _asr.TranscribeAsync(partial, _settings.SourceLanguage, true, ct).ConfigureAwait(false);
+                                Publish(line with { Translation = Distinct(english.Text, text) });
+                            }
+                        }
                     }
                 }
                 else
@@ -263,8 +287,7 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
                 var line = new SubtitleLine(published ? _extraId++ : id, speaker, result.Language, text, "", false, false, DateTime.Now);
                 published = true;
 
-                var sameLanguage = result.Language.Length > 0 && result.Language == _settings.TargetLanguage;
-                if (_settings.Translation == TranslationMode.Off || sameLanguage)
+                if (!NeedsTranslation(result.Language))
                 {
                     Publish(line);
                 }
@@ -272,7 +295,7 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
                 {
                     Publish(line with { TranslationPending = true });
                     var english = await _asr.TranscribeAsync(samples, _settings.SourceLanguage, true, ct).ConfigureAwait(false);
-                    Publish(line with { Translation = Distinct(english.Text, text) });
+                    Publish(line with { Translation = Distinct(english.Text, text), TranslationPending = false });
                 }
                 else
                 {
@@ -288,8 +311,18 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
 
     private async Task TranslateLoopAsync(CancellationToken ct)
     {
-        await foreach (var line in _toTranslate.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        while (true)
         {
+            ct.ThrowIfCancellationRequested();
+            // Finished sentences first, otherwise the newest unfinished text.
+            if (!_toTranslate.Reader.TryRead(out var line) && !_partialToTranslate.Reader.TryRead(out line))
+            {
+                await Task.Delay(30, ct).ConfigureAwait(false);
+                continue;
+            }
+            // The sentence may have been finished and translated while its partial waited.
+            if (line.IsPartial && !IsOpen(line.Id)) continue;
+
             var translation = "";
             try
             {
@@ -300,8 +333,27 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
                 Log.Write($"Translation request failed: {ex.Message}");
                 Status?.Invoke("Translation engine did not answer.");
             }
-            Publish(line with { Translation = Distinct(translation, line.Original), TranslationPending = false });
+            translation = Distinct(translation, line.Original);
+
+            if (line.IsPartial) AttachTranslation(line.Id, translation);
+            else Publish(line with { Translation = translation, TranslationPending = false });
         }
+    }
+
+    private bool NeedsTranslation(string language) =>
+        _settings.Translation != TranslationMode.Off && (language.Length == 0 || language != _settings.TargetLanguage);
+
+    private bool IsOpen(long id)
+    {
+        lock (_publishGate) return _open.ContainsKey(id);
+    }
+
+    /// <summary>Adds the translation of a partial to whatever the line says by now.</summary>
+    private void AttachTranslation(long id, string translation)
+    {
+        lock (_publishGate)
+            if (translation.Length > 0 && _open.TryGetValue(id, out var current))
+                Publish(current with { Translation = translation });
     }
 
     /// <summary>Hides a "translation" that only repeats the original.</summary>
@@ -312,7 +364,21 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
 
     private static SubtitleLine Withdraw(long id) => new(id, 0, "", "", "", false, false, DateTime.Now);
 
-    private void Publish(SubtitleLine line) => LineChanged?.Invoke(line);
+    private void Publish(SubtitleLine line)
+    {
+        // Both loops publish; the lock keeps the events in the order the state changed.
+        lock (_publishGate)
+        {
+            // Keep the previous translation on screen until a newer one replaces it, so it does not flicker.
+            if (line.TranslationPending && line.Translation.Length == 0 && _open.TryGetValue(line.Id, out var previous))
+                line = line with { Translation = previous.Translation };
+
+            if (line.TranslationPending) _open[line.Id] = line;
+            else _open.Remove(line.Id);
+
+            LineChanged?.Invoke(line);
+        }
+    }
 
     public async ValueTask DisposeAsync()
     {

@@ -2,6 +2,8 @@
 
 Live subtitles and translation for the audio of one Windows app, using open models that run on your own PC.
 
+Text and translation appear while someone is still speaking, and are corrected as the sentence goes on.
+
 ## Requirements
 
 - Windows 10 version 2004 or later, 64-bit
@@ -27,7 +29,7 @@ For subtitles over a game, set the game to borderless windowed. Exclusive fullsc
 
 Models are stored in `%LOCALAPPDATA%\LiveTranslateData`, so updates keep them. Uninstalling the app does not delete that folder.
 
-To go easier on the GPU: turn off unfinished text, choose **Whisper translates to English** (no translation model), use a CPU speech model, or run the translation model on the CPU.
+To go easier on the GPU: turn off live text while someone is speaking, choose **Whisper translates to English** (no translation model), use a CPU speech model, or run the translation model on the CPU.
 
 ## Limits
 

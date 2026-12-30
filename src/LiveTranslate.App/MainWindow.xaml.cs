@@ -103,7 +103,7 @@ public partial class MainWindow : Window
         Bind(OpacitySlider, OpacityLabel, "Background opacity: {0:P0}", _settings.BackgroundOpacity, v => _settings.BackgroundOpacity = v);
         Bind(LinesSlider, LinesLabel, "Lines on screen: {0:0}", _settings.MaxLines, v => _settings.MaxLines = (int)v);
         Bind(LifetimeSlider, LifetimeLabel, "Each line stays for {0:0} seconds", _settings.LineLifetimeSeconds, v => _settings.LineLifetimeSeconds = v);
-        Bind(PartialSlider, PartialLabel, "Update unfinished text every {0:0.0} s", _settings.PartialIntervalSeconds, v => _settings.PartialIntervalSeconds = v);
+        Bind(PartialSlider, PartialLabel, "Update live text every {0:0.0} s", _settings.LiveUpdateSeconds, v => _settings.LiveUpdateSeconds = v);
         Bind(PauseSlider, PauseLabel, "Pause that ends a sentence: {0:0.00} s", _settings.PauseSeconds, v => _settings.PauseSeconds = v);
         Bind(VadSlider, VadLabel, "Voice detection threshold: {0:0.00}", _settings.VadThreshold, v => _settings.VadThreshold = v);
         Bind(ThresholdSlider, ThresholdLabel, "Speaker matching threshold: {0:0.00}", _settings.SpeakerThreshold, v => _settings.SpeakerThreshold = v);
