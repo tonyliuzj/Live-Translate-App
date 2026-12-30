@@ -12,8 +12,23 @@ public enum TranslationMode
     Off,
 }
 
+public enum RunMode
+{
+    /// <summary>Capture, AI and subtitles on this PC.</summary>
+    Local,
+    /// <summary>Run the AI on sound sent by another PC.</summary>
+    Server,
+    /// <summary>Send this PC's sound to a server and show the subtitles.</summary>
+    Client,
+}
+
 public sealed class Settings
 {
+    // Two PCs
+    public RunMode Mode { get; set; } = RunMode.Local;
+    /// <summary>The other PC: the server's address on a client, the client's address on a server.</summary>
+    public string PeerAddress { get; set; } = "";
+
     // Models
     public string AsrModelId { get; set; } = "whisper:large-v3-turbo-q5_0";
     public string TranslatorModelId { get; set; } = "mt:hy-mt3-1.8b-q4";

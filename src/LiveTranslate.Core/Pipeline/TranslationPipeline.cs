@@ -18,8 +18,22 @@ public sealed record SubtitleLine(
     long Id, int Speaker, string Language, string Original, string Translation,
     bool IsPartial, bool TranslationPending, DateTime Time);
 
+/// <summary>Something that turns an audio source into subtitles: on this PC, or through a server.</summary>
+public interface ISubtitleSession : IAsyncDisposable
+{
+    event Action<SubtitleLine>? LineChanged;
+
+    /// <summary>Non-fatal problems and progress, for a status line.</summary>
+    event Action<string>? Status;
+
+    /// <summary>The session cannot continue.</summary>
+    event Action<string>? Faulted;
+
+    Task StartAsync(IAudioSource source, CancellationToken ct);
+}
+
 /// <summary>Audio in, subtitles out. Create one per session; settings are fixed for its lifetime.</summary>
-public sealed class TranslationPipeline(ModelStore store, Settings settings) : IAsyncDisposable
+public sealed class TranslationPipeline(ModelStore store, Settings settings) : ISubtitleSession
 {
     private const int MaxBacklog = 4;
 
@@ -49,11 +63,7 @@ public sealed class TranslationPipeline(ModelStore store, Settings settings) : I
     private long _extraId = 1L << 40;
 
     public event Action<SubtitleLine>? LineChanged;
-
-    /// <summary>Non-fatal problems and progress, for a status line.</summary>
     public event Action<string>? Status;
-
-    /// <summary>The session cannot continue.</summary>
     public event Action<string>? Faulted;
 
     /// <summary>Models and engines that must be installed for the given settings.</summary>

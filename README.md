@@ -19,6 +19,17 @@ The first start with a Whisper model can take up to a minute while it is prepare
 
 For subtitles over a game, set the game to borderless windowed. Exclusive fullscreen hides overlays, but subtitles on a second monitor always work.
 
+## Two PCs
+
+One PC can do the AI work for another, for example to keep a gaming PC's graphics card free. Install the app on both, and under **This PC** choose:
+
+- **Server** on the PC with the NVIDIA GPU. Enter the client's IP address, press **Start**, and allow the app if Windows Firewall asks.
+- **Client** on the PC with the sound. Enter the server's IP address, pick the app to capture and press **Start**. It needs no GPU and no models.
+
+The app shows each PC's own IP address. Languages and models are chosen on the server, and the subtitle look on the client.
+
+The connection uses TCP port 47800 and is not encrypted, so use it on your own network or over a VPN. The server accepts only the client address you entered.
+
 ## Models
 
 | Purpose | Default | Alternatives in the app |

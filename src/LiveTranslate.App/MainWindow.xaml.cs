@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Net;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -11,6 +12,7 @@ using LiveTranslate.Core;
 using LiveTranslate.Core.Audio;
 using LiveTranslate.Core.Engines;
 using LiveTranslate.Core.Models;
+using LiveTranslate.Core.Network;
 using LiveTranslate.Core.Pipeline;
 
 namespace LiveTranslate.Ui;
@@ -28,7 +30,7 @@ public partial class MainWindow : Window
     private readonly OverlayWindow _overlay;
     private readonly DispatcherTimer _updateTimer = new() { Interval = TimeSpan.FromHours(4) };
 
-    private TranslationPipeline? _pipeline;
+    private ISubtitleSession? _pipeline;
     private Settings? _running;
     private CancellationTokenSource? _starting;
     private bool _loading = true;
@@ -61,9 +63,9 @@ public partial class MainWindow : Window
         VersionText.Text = $"Live Translate {_updates.CurrentVersion}";
         var gpu = await Task.Run(() => Gpu.Current);
         GpuText.Text = gpu is null
-            ? "No NVIDIA GPU found. This app needs one for the Whisper and translation engines."
+            ? "No NVIDIA GPU found. The Whisper and translation engines need one; a client does not."
             : $"{gpu.Name}, {gpu.MemoryMb / 1024.0:0} GB, driver {gpu.Driver}";
-        if (gpu is null) SetStatus(GpuText.Text);
+        if (gpu is null && _settings.Mode != RunMode.Client) SetStatus(GpuText.Text);
 
         _updateTimer.Tick += async (_, _) => await CheckForUpdatesAsync();
         _updateTimer.Start();
@@ -86,7 +88,9 @@ public partial class MainWindow : Window
         TargetLanguageBox.ItemsSource = Languages.All;
         TargetLanguageBox.SelectedValue = _settings.TargetLanguage;
         ModeBox.SelectedValue = _settings.Translation.ToString();
-        RefreshModelBoxes();
+        RoleBox.SelectedValue = _settings.Mode.ToString();
+        PeerBox.Text = _settings.PeerAddress;
+        ShowRole();
 
         Bind(SpeakersCheck, _settings.SpeakerLabels, v => _settings.SpeakerLabels = v);
         Bind(OverlayCheck, _settings.ShowOverlay, v => _settings.ShowOverlay = v);
@@ -113,6 +117,15 @@ public partial class MainWindow : Window
         {
             if (!_loading && SourceBox.SelectedItem is AudioApp app) Change(() => _settings.SourceProcessName = app.ProcessName);
         };
+        RoleBox.SelectionChanged += (_, _) => Pick(RoleBox, v =>
+        {
+            _settings.Mode = Enum.Parse<RunMode>(v);
+            ShowRole();
+        });
+        PeerBox.TextChanged += (_, _) =>
+        {
+            if (!_loading) Change(() => _settings.PeerAddress = PeerBox.Text.Trim());
+        };
         SourceLanguageBox.SelectionChanged += (_, _) => Pick(SourceLanguageBox, v => _settings.SourceLanguage = v);
         TargetLanguageBox.SelectionChanged += (_, _) => Pick(TargetLanguageBox, v => _settings.TargetLanguage = v);
         ModeBox.SelectionChanged += (_, _) => Pick(ModeBox, v => _settings.Translation = Enum.Parse<TranslationMode>(v));
@@ -120,6 +133,27 @@ public partial class MainWindow : Window
         TranslatorBox.SelectionChanged += (_, _) => Pick(TranslatorBox, v => _settings.TranslatorModelId = v);
         SpeakerBox.SelectionChanged += (_, _) => Pick(SpeakerBox, v => _settings.SpeakerModelId = v);
     }
+
+    /// <summary>Shows the choices that matter for what this PC does.</summary>
+    private void ShowRole()
+    {
+        var mode = _settings.Mode;
+        PeerPanel.Visibility = mode == RunMode.Local ? Visibility.Collapsed : Visibility.Visible;
+        CaptureGrid.Visibility = mode == RunMode.Server ? Visibility.Collapsed : Visibility.Visible;
+        AiGrid.Visibility = mode == RunMode.Client ? Visibility.Collapsed : Visibility.Visible;
+
+        var addresses = Remote.LocalAddresses();
+        var mine = addresses.Count > 0 ? string.Join(", ", addresses) : "not connected to a network";
+        PeerLabel.Text = mode == RunMode.Server ? "Client's IP address" : "Server's IP address";
+        RoleHint.Text = mode == RunMode.Server
+            ? $"This PC's IP address, to enter on the client: {mine}. Allow Live Translate if Windows Firewall asks."
+            : $"This PC's IP address, to enter on the server: {mine}. Languages, models and the Performance tab are set on the server.";
+
+        RefreshModelBoxes();
+    }
+
+    /// <summary>The role cannot change under a running session.</summary>
+    private void LockRole() => RoleBox.IsEnabled = PeerBox.IsEnabled = _pipeline is null && _starting is null;
 
     private void Pick(ComboBox box, Action<string> apply)
     {
@@ -153,7 +187,8 @@ public partial class MainWindow : Window
     private void ShowOverlayIfEnabled()
     {
         if (!IsLoaded) return;
-        if (_settings.ShowOverlay)
+        // A server only does the work; its client shows the subtitles.
+        if (_settings.ShowOverlay && _settings.Mode != RunMode.Server)
         {
             _overlay.Show();
             _overlay.Apply();
@@ -196,7 +231,8 @@ public partial class MainWindow : Window
         _loading = wasLoading;
 
         var installed = _models.Where(m => m.Installed).Select(m => m.Info).ToList();
-        SetupBanner.Visibility = installed.Any(m => m.Kind == ModelKind.Speech) ? Visibility.Collapsed : Visibility.Visible;
+        SetupBanner.Visibility = _settings.Mode == RunMode.Client || installed.Any(m => m.Kind == ModelKind.Speech)
+            ? Visibility.Collapsed : Visibility.Visible;
         DiskText.Text = $"Downloaded: {installed.Sum(m => m.SizeMb) / 1024.0:0.0} GB";
     }
 
@@ -232,9 +268,24 @@ public partial class MainWindow : Window
 
     private async Task StartAsync()
     {
+        var mode = _settings.Mode;
+        var peer = _settings.PeerAddress;
+        IPAddress? clientAddress = null;
+        if (mode == RunMode.Client && peer.Length == 0)
+        {
+            SetStatus("Enter the server's IP address.");
+            return;
+        }
+        if (mode == RunMode.Server && !(IPAddress.TryParse(peer, out clientAddress)
+            && clientAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork))
+        {
+            SetStatus("Enter the client's IP address, for example 192.168.1.20.");
+            return;
+        }
+
         var source = SourceBox.SelectedItem as AudioApp;
         var processId = 0;
-        if (source is { ProcessName.Length: > 0 })
+        if (mode != RunMode.Server && source is { ProcessName.Length: > 0 })
         {
             var current = AudioApps.List().FirstOrDefault(a => a.ProcessName.Equals(source.ProcessName, StringComparison.OrdinalIgnoreCase));
             if (current is null)
@@ -245,7 +296,7 @@ public partial class MainWindow : Window
             processId = current.ProcessId;
         }
 
-        if (_store.Find(_settings.AsrModelId) is not { } speech || !_store.IsInstalled(speech))
+        if (mode != RunMode.Client && (_store.Find(_settings.AsrModelId) is not { } speech || !_store.IsInstalled(speech)))
         {
             SetStatus("Download a speech model first.");
             Tabs.SelectedItem = ModelsTab;
@@ -254,17 +305,22 @@ public partial class MainWindow : Window
 
         _starting = new CancellationTokenSource();
         StartButton.Content = "Cancel";
+        LockRole();
         try
         {
-            var missing = TranslationPipeline.RequiredModels(_store, _settings).Where(m => !_store.IsInstalled(m)).ToList();
-            if (missing.Count > 0 && !await ConfirmAndDownloadAsync("These are needed to start:", missing))
+            if (mode != RunMode.Client)
             {
-                SetStatus("Not started.");
-                return;
+                var missing = TranslationPipeline.RequiredModels(_store, _settings).Where(m => !_store.IsInstalled(m)).ToList();
+                if (missing.Count > 0 && !await ConfirmAndDownloadAsync("These are needed to start:", missing))
+                {
+                    SetStatus("Not started.");
+                    return;
+                }
             }
             _starting.Token.ThrowIfCancellationRequested();
 
-            var pipeline = new TranslationPipeline(_store, _settings);
+            var server = mode == RunMode.Server ? new RemoteServer(clientAddress!) : null;
+            ISubtitleSession pipeline = mode == RunMode.Client ? new RemoteClient(peer) : new TranslationPipeline(_store, _settings);
             pipeline.LineChanged += line => Dispatcher.BeginInvoke(() =>
             {
                 if (_pipeline != pipeline) return;
@@ -278,12 +334,23 @@ public partial class MainWindow : Window
             {
                 if (_pipeline == pipeline) await StopAsync(message);
             });
+            if (server is not null)
+            {
+                pipeline.LineChanged += server.Send;
+                pipeline.Status += server.SendStatus;
+                server.Status += status => Dispatcher.BeginInvoke(() =>
+                {
+                    if (_pipeline == pipeline) SetStatus(status);
+                });
+            }
 
             _pipeline = pipeline;
             _running = _settings.Clone();
             _overlay.Clear();
-            await pipeline.StartAsync(new ProcessAudioCapture(processId), _starting.Token);
+            _transcript.NewSession();
+            await pipeline.StartAsync(server ?? (IAudioSource)new ProcessAudioCapture(processId), _starting.Token);
             StartButton.Content = "Stop";
+            if (server is not null) SetStatus($"Waiting for the client at {peer}…");
         }
         catch (OperationCanceledException)
         {
@@ -300,6 +367,7 @@ public partial class MainWindow : Window
             _starting.Dispose();
             _starting = null;
             if (_pipeline is null) StartButton.Content = "Start";
+            LockRole();
         }
     }
 
@@ -317,6 +385,7 @@ public partial class MainWindow : Window
         }
         _overlay.Clear();
         StartButton.Content = "Start";
+        LockRole();
         SetStatus(status);
     }
 
@@ -460,7 +529,7 @@ public partial class MainWindow : Window
     {
         if (((FrameworkElement)sender).DataContext is not ModelRow row) return;
 
-        if (_running is not null && TranslationPipeline.RequiredModels(_store, _running).Any(m => m.Id == row.Info.Id))
+        if (_running is { Mode: not RunMode.Client } && TranslationPipeline.RequiredModels(_store, _running).Any(m => m.Id == row.Info.Id))
         {
             SetStatus($"{row.Name} is in use. Stop translating first.");
             return;

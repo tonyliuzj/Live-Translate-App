@@ -3,11 +3,15 @@
 //   download <modelId> ...            download models ("required" = what the settings need)
 //   wav <file.wav> [key=value ...]    run a WAV file through the pipeline in real time
 //   capture <pid> <seconds> [k=v ...] run the pipeline on a process's audio
+//   serve <clientIp> <seconds>        be the server for another PC
+//   client <serverIp> <file.wav>      send a WAV file to a server
 using System.Diagnostics;
 using System.Text;
 using LiveTranslate.Core;
 using LiveTranslate.Core.Audio;
+using System.Net;
 using LiveTranslate.Core.Models;
+using LiveTranslate.Core.Network;
 using LiveTranslate.Core.Pipeline;
 using NAudio.Wave;
 
@@ -54,16 +58,29 @@ switch (words.FirstOrDefault())
     case "capture":
         return await Run(new ProcessAudioCapture(int.Parse(words[1])), TimeSpan.FromSeconds(int.Parse(words[2])));
 
+    case "serve":
+        var server = new RemoteServer(IPAddress.Parse(words[1]));
+        return await Run(server, TimeSpan.FromSeconds(int.Parse(words[2])), server: server);
+
+    case "client":
+        return await Run(new WavSource(words[2]), null, new RemoteClient(words[1]));
+
     default:
-        Console.WriteLine("Usage: apps | download <id|required> | wav <file> | capture <pid> <seconds>  [Setting=value]");
+        Console.WriteLine("Usage: apps | download <id|required> | wav <file> | capture <pid> <seconds> | serve <clientIp> <seconds> | client <serverIp> <file>  [Setting=value]");
         return 1;
 }
 
-async Task<int> Run(IAudioSource source, TimeSpan? duration)
+async Task<int> Run(IAudioSource source, TimeSpan? duration, ISubtitleSession? session = null, RemoteServer? server = null)
 {
     var clock = Stopwatch.StartNew();
     var failed = false;
-    await using var pipeline = new TranslationPipeline(store, settings);
+    await using var pipeline = session ?? new TranslationPipeline(store, settings);
+    if (server is not null)
+    {
+        pipeline.LineChanged += server.Send;
+        pipeline.Status += server.SendStatus;
+        server.Status += s => Console.WriteLine($"[{clock.Elapsed.TotalSeconds,6:0.00}] status: {s}");
+    }
     pipeline.Status += s => Console.WriteLine($"[{clock.Elapsed.TotalSeconds,6:0.00}] status: {s}");
     pipeline.Faulted += s => { failed = true; Console.WriteLine("FAULT: " + s); };
     pipeline.LineChanged += l => Console.WriteLine(

@@ -2,6 +2,8 @@ using LiveTranslate.Core;
 using LiveTranslate.Core.Asr;
 using LiveTranslate.Core.Audio;
 using LiveTranslate.Core.Models;
+using LiveTranslate.Core.Network;
+using LiveTranslate.Core.Pipeline;
 using LiveTranslate.Core.Speech;
 using LiveTranslate.Core.Text;
 
@@ -165,5 +167,62 @@ public class CatalogTests
 
         Assert.Equal(50, bytes.Length);
         Assert.Equal(short.MaxValue, BitConverter.ToInt16(bytes, 46));
+    }
+}
+
+public class RemoteTests
+{
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
+
+    private sealed class FakeSource : IAudioSource
+    {
+        public event Action<float[]>? SamplesAvailable;
+        public event Action<string>? Failed { add { } remove { } }
+        public Task StartAsync(CancellationToken ct) => Task.CompletedTask;
+        public void Say(params float[] samples) => SamplesAvailable?.Invoke(samples);
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private static TaskCompletionSource<T> Expect<T>() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    [Fact]
+    public async Task Sound_goes_to_the_server_and_subtitles_come_back()
+    {
+        await using var server = new RemoteServer(System.Net.IPAddress.Loopback, 0);
+        var heard = Expect<float[]>();
+        server.SamplesAvailable += s => heard.TrySetResult(s);
+        await server.StartAsync(default);
+
+        var microphone = new FakeSource();
+        await using var client = new RemoteClient("127.0.0.1", server.Port);
+        var shown = Expect<SubtitleLine>();
+        var lost = Expect<string>();
+        client.LineChanged += l => shown.TrySetResult(l);
+        client.Faulted += m => lost.TrySetResult(m);
+        await client.StartAsync(microphone, default);
+
+        microphone.Say(0f, 0.5f, -1f);
+        var samples = await heard.Task.WaitAsync(Limit);
+        Assert.Equal(3, samples.Length);
+        Assert.Equal(0.5f, samples[1], 3);
+
+        var line = new SubtitleLine(7, 2, "ja", "こんにちは", "Hello", false, false, DateTime.Now);
+        server.Send(line);
+        var received = await shown.Task.WaitAsync(Limit);
+        Assert.Equal(line with { Time = received.Time }, received);
+
+        await server.DisposeAsync();
+        Assert.Contains("lost", await lost.Task.WaitAsync(Limit));
+    }
+
+    [Fact]
+    public async Task Another_address_is_refused()
+    {
+        await using var server = new RemoteServer(System.Net.IPAddress.Parse("127.0.0.2"), 0);
+        await server.StartAsync(default);
+        await using var client = new RemoteClient("127.0.0.1", server.Port);
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => client.StartAsync(new FakeSource(), default));
+        Assert.Contains("refused", error.Message);
     }
 }

@@ -71,9 +71,11 @@ public sealed class ModelRow(ModelInfo info, ModelStore store) : Observable
     }
 }
 
-public sealed class TranscriptRow(SubtitleLine line) : Observable
+public sealed class TranscriptRow(SubtitleLine line, int session) : Observable
 {
     private SubtitleLine _line = line;
+
+    public int Session { get; } = session;
 
     public long Id => _line.Id;
 
@@ -98,9 +100,14 @@ public sealed class TranscriptRow(SubtitleLine line) : Observable
 
 public sealed class Transcript : ObservableCollection<TranscriptRow>
 {
+    private int _session;
+
+    /// <summary>Line numbers start over, so earlier rows must not be updated any more.</summary>
+    public void NewSession() => _session++;
+
     public void Apply(SubtitleLine line)
     {
-        var row = this.LastOrDefault(r => r.Id == line.Id);
+        var row = this.LastOrDefault(r => r.Id == line.Id && r.Session == _session);
         if (line.Original.Length == 0)
         {
             if (row is not null) Remove(row);
@@ -108,7 +115,7 @@ public sealed class Transcript : ObservableCollection<TranscriptRow>
         else if (row is not null) row.Line = line;
         else
         {
-            Add(new TranscriptRow(line));
+            Add(new TranscriptRow(line, _session));
             while (Count > 500) RemoveAt(0);
         }
     }

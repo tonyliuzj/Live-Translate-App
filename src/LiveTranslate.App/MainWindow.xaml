@@ -33,54 +33,101 @@
                         </StackPanel>
                     </Border>
 
-                    <Grid DockPanel.Dock="Top">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+                    <StackPanel DockPanel.Dock="Top" Grid.IsSharedSizeScope="True">
+                        <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Label"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Side"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Text="Capture audio from" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="SourceBox" Grid.Row="0" Grid.Column="1" Margin="0,3" DisplayMemberPath="Display"/>
-                        <Button Grid.Row="0" Grid.Column="2" Content="Refresh" Margin="8,3,0,3" Click="RefreshSources_Click"/>
+                                <TextBlock Grid.Row="0" Text="This PC" Style="{StaticResource FieldLabel}"/>
+                                <ComboBox x:Name="RoleBox" Grid.Column="1" Margin="0,3" SelectedValuePath="Tag">
+                                    <ComboBoxItem Content="Does everything (capture and AI)" Tag="Local"/>
+                                    <ComboBoxItem Content="Server: runs the AI for another PC" Tag="Server"/>
+                                    <ComboBoxItem Content="Client: sends its sound to a server" Tag="Client"/>
+                                </ComboBox>
+                        </Grid>
 
-                        <TextBlock Grid.Row="1" Text="Subtitles on" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="MonitorBox" Grid.Row="1" Grid.Column="1" Margin="0,3" DisplayMemberPath="Display" SelectionChanged="Monitor_Changed"/>
-                        <Button Grid.Row="1" Grid.Column="2" Content="Test" Margin="8,3,0,3" Click="TestSubtitle_Click"/>
+                        <StackPanel x:Name="PeerPanel">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Label"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Side"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="2" Text="Spoken language" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="SourceLanguageBox" Grid.Row="2" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Code"/>
+                                <TextBlock x:Name="PeerLabel" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="PeerBox" Grid.Column="1" Margin="0,3" Padding="2"/>
+                            </Grid>
+                            <TextBlock x:Name="RoleHint" Style="{StaticResource Hint}"/>
+                        </StackPanel>
 
-                        <TextBlock Grid.Row="3" Text="Translate to" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="TargetLanguageBox" Grid.Row="3" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Code"/>
+                        <Grid x:Name="CaptureGrid">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Label"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Side"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="4" Text="Translation method" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="ModeBox" Grid.Row="4" Grid.Column="1" Margin="0,3" SelectedValuePath="Tag">
-                            <ComboBoxItem Content="Translation model (best, any language)" Tag="Llm"/>
-                            <ComboBoxItem Content="Whisper translates to English (lightest, no translation model)" Tag="WhisperToEnglish"/>
-                            <ComboBoxItem Content="Off (transcript only)" Tag="Off"/>
-                        </ComboBox>
+                                <TextBlock Grid.Row="0" Text="Capture audio from" Style="{StaticResource FieldLabel}"/>
+                                <ComboBox x:Name="SourceBox" Grid.Row="0" Grid.Column="1" Margin="0,3" DisplayMemberPath="Display"/>
+                                <Button Grid.Row="0" Grid.Column="2" Content="Refresh" Margin="8,3,0,3" Click="RefreshSources_Click"/>
 
-                        <TextBlock Grid.Row="5" Text="Speech model" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="SpeechBox" Grid.Row="5" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Id"/>
+                                <TextBlock Grid.Row="1" Text="Subtitles on" Style="{StaticResource FieldLabel}"/>
+                                <ComboBox x:Name="MonitorBox" Grid.Row="1" Grid.Column="1" Margin="0,3" DisplayMemberPath="Display" SelectionChanged="Monitor_Changed"/>
+                                <Button Grid.Row="1" Grid.Column="2" Content="Test" Margin="8,3,0,3" Click="TestSubtitle_Click"/>
+                        </Grid>
 
-                        <TextBlock Grid.Row="6" Text="Translation model" Style="{StaticResource FieldLabel}"/>
-                        <ComboBox x:Name="TranslatorBox" Grid.Row="6" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Id"/>
+                        <Grid x:Name="AiGrid">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Label"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto" SharedSizeGroup="Side"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
 
-                        <CheckBox x:Name="SpeakersCheck" Grid.Row="7" Content="Label speakers" VerticalAlignment="Center"/>
-                        <ComboBox x:Name="SpeakerBox" Grid.Row="7" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Id"
-                                  IsEnabled="{Binding IsChecked, ElementName=SpeakersCheck}"/>
-                    </Grid>
+                            <TextBlock Grid.Row="0" Text="Spoken language" Style="{StaticResource FieldLabel}"/>
+                            <ComboBox x:Name="SourceLanguageBox" Grid.Row="0" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Code"/>
+
+                            <TextBlock Grid.Row="1" Text="Translate to" Style="{StaticResource FieldLabel}"/>
+                            <ComboBox x:Name="TargetLanguageBox" Grid.Row="1" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Code"/>
+
+                            <TextBlock Grid.Row="2" Text="Translation method" Style="{StaticResource FieldLabel}"/>
+                            <ComboBox x:Name="ModeBox" Grid.Row="2" Grid.Column="1" Margin="0,3" SelectedValuePath="Tag">
+                                <ComboBoxItem Content="Translation model (best, any language)" Tag="Llm"/>
+                                <ComboBoxItem Content="Whisper translates to English (lightest, no translation model)" Tag="WhisperToEnglish"/>
+                                <ComboBoxItem Content="Off (transcript only)" Tag="Off"/>
+                            </ComboBox>
+
+                            <TextBlock Grid.Row="3" Text="Speech model" Style="{StaticResource FieldLabel}"/>
+                            <ComboBox x:Name="SpeechBox" Grid.Row="3" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Id"/>
+
+                            <TextBlock Grid.Row="4" Text="Translation model" Style="{StaticResource FieldLabel}"/>
+                            <ComboBox x:Name="TranslatorBox" Grid.Row="4" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Id"/>
+
+                            <CheckBox x:Name="SpeakersCheck" Grid.Row="5" Content="Label speakers" VerticalAlignment="Center"/>
+                            <ComboBox x:Name="SpeakerBox" Grid.Row="5" Grid.Column="1" Margin="0,3" DisplayMemberPath="Name" SelectedValuePath="Id"
+                                          IsEnabled="{Binding IsChecked, ElementName=SpeakersCheck}"/>
+                        </Grid>
+                    </StackPanel>
 
                     <DockPanel DockPanel.Dock="Top" Margin="0,10">
                         <Button x:Name="StartButton" Content="Start" MinWidth="160" FontSize="15" Padding="12,6" Click="Start_Click"/>
